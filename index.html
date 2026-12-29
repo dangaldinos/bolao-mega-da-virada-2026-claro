@@ -904,6 +904,12 @@
         // Último valor já tratado por caixinha, pra o 'keyup' de reserva
         // não avançar duas vezes quando o 'input' já tratou a tecla.
         var lastHandled = boxes.map(function () { return { value: null, at: 0 }; });
+        // Caixinha onde a tecla de dígito foi apertada (keydown). Sem
+        // isso, ao completar uma caixinha o foco pula pra seguinte e o
+        // 'keyup' da mesma tecla cai NELA: o handler de reserva via o
+        // valor já preenchido (ex.: 36 na segunda) e avançava de novo,
+        // jogando o cursor pra terceira caixinha.
+        var keyDownBox = -1;
 
         function clearAdvance(idx) {
           if (advanceTimers[idx] !== null) {
@@ -982,12 +988,21 @@
           // Reserva: alguns visualizadores de arquivo/navegadores
           // embutidos falham no evento 'input' com teclado numérico;
           // o 'keyup' de dígito cobre esse caso (sem avançar 2x,
-          // graças ao lastHandled acima).
+          // graças ao lastHandled acima). Só vale se a tecla foi
+          // apertada NESTA caixinha: se o avanço automático já moveu
+          // o foco, o 'keyup' cai na caixinha seguinte e tem que ser
+          // ignorado, senão ele avança outra vez por cima do número
+          // que já estava lá.
           box.addEventListener('keyup', function (event) {
-            if (/^[0-9]$/.test(event.key || '')) handleTyped(box, idx);
+            if (/^[0-9]$/.test(event.key || '')) {
+              var pressedHere = keyDownBox === idx;
+              keyDownBox = -1;
+              if (pressedHere) handleTyped(box, idx);
+            }
           });
 
           box.addEventListener('keydown', function (event) {
+            if (/^[0-9]$/.test(event.key || '')) keyDownBox = idx;
             if (event.key === 'Backspace' && box.value === '' && idx > 0) {
               clearAllAdvances();
               event.preventDefault();
