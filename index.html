@@ -901,15 +901,25 @@
         // O mesmo comportamento vale no espaço e no HTML baixado: é este
         // script, sem depender de nada externo.
         var advanceTimers = boxes.map(function () { return null; });
-        // Último valor já tratado por caixinha, pra o 'keyup' de reserva
-        // não avançar duas vezes quando o 'input' já tratou a tecla.
-        var lastHandled = boxes.map(function () { return { value: null, at: 0 }; });
-        // Caixinha onde a tecla de dígito foi apertada (keydown). Sem
-        // isso, ao completar uma caixinha o foco pula pra seguinte e o
-        // 'keyup' da mesma tecla cai NELA: o handler de reserva via o
-        // valor já preenchido (ex.: 36 na segunda) e avançava de novo,
-        // jogando o cursor pra terceira caixinha.
+        // Caixinha onde a tecla de dígito foi apertada (keydown) e o
+        // valor dela nesse instante. Sem isso, ao completar uma
+        // caixinha o foco pula pra seguinte e o 'keyup' da mesma tecla
+        // cai NELA: o handler de reserva via o valor já preenchido
+        // (ex.: 36 na segunda) e avançava de novo, jogando o cursor
+        // pra terceira caixinha. No Safari iOS é pior: o próprio
+        // 'keydown' pode ser reentregue na caixinha seguinte depois
+        // que o 'input' já moveu o foco, então comparar só a caixinha
+        // não basta — o 'keyup' de reserva só pode agir se o valor
+        // MUDOU desde o 'keydown' (digitação de verdade muda o valor;
+        // evento duplicado na casa de destino, não).
         var keyDownBox = -1;
+        var keyDownValue = null;
+        // Guarda do último avanço automático: casa de destino, quando
+        // chegou e qual valor ela já tinha. Evento duplicado
+        // (keydown/input/keyup reentregues pelo iOS) na casa de
+        // destino, logo após o avanço e sem edição de verdade nela,
+        // é ignorado — cada digitação avança no máximo uma casa.
+        var lastAdvance = null;
 
         function clearAdvance(idx) {
           if (advanceTimers[idx] !== null) {
@@ -925,6 +935,12 @@
         function goNext(idx) {
           if (idx < boxes.length - 1) {
             var next = boxes[idx + 1];
+            lastAdvance = {
+              to: idx + 1,
+              at: Date.now(),
+              arrivalValue: next.value.replace(/\D/g, ''),
+              edited: false
+            };
             next.focus();
             try { next.select(); } catch (e) { /* foco já mudou */ }
           }
@@ -954,8 +970,18 @@
         function handleTyped(box, idx) {
           var now = Date.now();
           var cleaned = box.value.replace(/\D/g, '').slice(0, 2);
-          if (lastHandled[idx].value === cleaned && now - lastHandled[idx].at < 150) return;
-          lastHandled[idx] = { value: cleaned, at: now };
+          // Evento duplicado na casa pra onde o avanço automático
+          // acabou de pular, sem edição de verdade nela (valor igual
+          // ao que já estava lá): ignora, pra não pular outra casa.
+          // Digitar de verdade muda o valor e marca a casa como
+          // editada, liberando os próximos dígitos normalmente.
+          if (lastAdvance && idx === lastAdvance.to && !lastAdvance.edited) {
+            if (cleaned === lastAdvance.arrivalValue) {
+              if (now - lastAdvance.at < 300) return;
+            } else {
+              lastAdvance.edited = true;
+            }
+          }
           clearAdvance(idx);
           if (box.value !== cleaned) box.value = cleaned;
           if (cleaned.length === 2) {
@@ -987,22 +1013,29 @@
 
           // Reserva: alguns visualizadores de arquivo/navegadores
           // embutidos falham no evento 'input' com teclado numérico;
-          // o 'keyup' de dígito cobre esse caso (sem avançar 2x,
-          // graças ao lastHandled acima). Só vale se a tecla foi
-          // apertada NESTA caixinha: se o avanço automático já moveu
-          // o foco, o 'keyup' cai na caixinha seguinte e tem que ser
-          // ignorado, senão ele avança outra vez por cima do número
-          // que já estava lá.
+          // o 'keyup' de dígito cobre esse caso. Só vale se a tecla foi
+          // apertada NESTA caixinha E o valor mudou desde o 'keydown':
+          // se o avanço automático já moveu o foco, o 'keyup' cai na
+          // caixinha seguinte — e no Safari iOS o 'keydown' também
+          // pode ser reentregue nela — mas o valor dela continua o
+          // mesmo número que já estava lá, então é ignorado. Sem a
+          // checagem de valor, ele avançava outra vez por cima do
+          // número já preenchido e pulava uma casa.
           box.addEventListener('keyup', function (event) {
             if (/^[0-9]$/.test(event.key || '')) {
               var pressedHere = keyDownBox === idx;
+              var valueChanged = box.value !== keyDownValue;
               keyDownBox = -1;
-              if (pressedHere) handleTyped(box, idx);
+              keyDownValue = null;
+              if (pressedHere && valueChanged) handleTyped(box, idx);
             }
           });
 
           box.addEventListener('keydown', function (event) {
-            if (/^[0-9]$/.test(event.key || '')) keyDownBox = idx;
+            if (/^[0-9]$/.test(event.key || '')) {
+              keyDownBox = idx;
+              keyDownValue = box.value;
+            }
             if (event.key === 'Backspace' && box.value === '' && idx > 0) {
               clearAllAdvances();
               event.preventDefault();
