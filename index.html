@@ -156,6 +156,29 @@
         outline-offset: 3px;
       }
 
+      /* Botãozinho discreto pra limpar as 6 dezenas de uma vez. */
+      .clear-button {
+        justify-self: end;
+        min-height: 2.25rem;
+        margin-top: -8px;
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        border-radius: 999px;
+        padding: 5px 16px;
+        background: rgba(255, 255, 255, 0.14);
+        color: var(--ink);
+        font-size: 0.92rem;
+        font-weight: 700;
+        line-height: 1.2;
+        cursor: pointer;
+      }
+
+      .clear-button:hover { background: rgba(255, 255, 255, 0.24); }
+      .clear-button:active { transform: translateY(1px); }
+      .clear-button:focus-visible {
+        outline: 3px solid #ffffff;
+        outline-offset: 3px;
+      }
+
       .result-box {
         margin-top: 18px;
         border-radius: 18px;
@@ -393,7 +416,8 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .check-button:active { transform: none; }
+        .check-button:active,
+        .clear-button:active { transform: none; }
       }
     </style>
   </head>
@@ -420,6 +444,7 @@
           <input class="draw-box" id="draw5" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="2" placeholder="00" />
         </div>
         <button class="check-button" type="submit">Conferir</button>
+        <button class="clear-button" id="clearButton" type="button" aria-label="Limpar as 6 dezenas">Limpar</button>
       </form>
 
       <section class="result-box" id="resultBox" aria-live="polite" aria-atomic="true" hidden>
@@ -1082,6 +1107,31 @@
         if (checkButton) {
           checkButton.addEventListener('pointerdown', clearAllAdvances);
           checkButton.addEventListener('focus', clearAllAdvances);
+        }
+
+        // Botãozinho Limpar: apaga as 6 dezenas e volta tudo ao
+        // estado inicial (sem resultado, meme, Resumo nem destaques),
+        // com o foco de volta na primeira caixinha.
+        var clearButton = document.getElementById('clearButton');
+        if (clearButton) {
+          clearButton.addEventListener('pointerdown', clearAllAdvances);
+          clearButton.addEventListener('click', function () {
+            clearAllAdvances();
+            boxes.forEach(function (box) {
+              box.value = '';
+              box.classList.remove('is-invalid');
+            });
+            resultBox.hidden = true;
+            resultBox.classList.remove('is-error');
+            bestScore.textContent = '';
+            resultMessage.textContent = '';
+            resultMessage.hidden = true;
+            if (inviteBox) inviteBox.hidden = true;
+            if (richBox) richBox.hidden = true;
+            if (resumoBox) resumoBox.hidden = true;
+            renderBlank();
+            boxes[0].focus();
+          });
         }
 
         form.addEventListener('submit', function (event) {
